@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HubSpot enrichment tracker</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f7f7f5; --surface-1: #ffffff; --border: #e3e3e0;
+    --text-primary: #191919; --text-secondary: #666666; --grid: #ececec;
+    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+    --good: #0a7d24; --bad: #c62828; --warn-bg: #fff4e5; --good-bg: #eaf6ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root {
+      color-scheme: dark;
+      --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+      --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+      --good: #4cc764; --bad: #ff6b6b; --warn-bg: #3a2a12; --good-bg: #16301c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 32px 20px; }
+  main { max-width: 1040px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); margin: 0 0 24px; }
+  .status { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 10px; margin-bottom: 20px; border: 1px solid var(--border); }
+  .status.ok { background: var(--good-bg); }
+  .status.warn { background: var(--warn-bg); }
+  .status .icon { font-size: 20px; line-height: 1; }
+  .status strong { display: block; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--text-secondary); font-size: 13px; }
+  .tile .value { font-size: 30px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .note { color: var(--text-secondary); font-size: 12px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 20px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
+  button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-0); color: var(--text-primary); cursor: pointer; }
+  svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chart { position: relative; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15); display: none; white-space: nowrap; }
+  .tip b { display: block; margin-bottom: 2px; }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 500; }
+  .foot { color: var(--text-secondary); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <h1>HubSpot enrichment tracker</h1>
+  <p class="sub" id="sub"></p>
+  <div class="status" id="status"></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="card">
+    <div class="card-head">
+      <div><h2>New contacts per day, by enrichment result</h2></div>
+      <button id="toggle">Show table</button>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="chart" id="chart"></div>
+    <div id="table" hidden></div>
+  </div>
+  <p class="foot">
+    Counts only, no names or emails. "Enriched" means the contact has an Auto-enrichment note with findings.
+    "No details found" means the note says nothing reliable was found. "Missed" means the contact is more than
+    3 hours old with no Auto-enrichment note: the task only looks back 3 hours, so it won't pick these up later.
+  </p>
+</main>
+</div>
+<script>
+const DATA = /*DATA*/null;
+const SERIES = [
+  { key: "enriched",   label: "Enriched",         color: "var(--series-1)" },
+  { key: "no_details", label: "No details found", color: "var(--series-2)" },
+  { key: "waiting",    label: "Waiting (< 3h)",   color: "var(--series-3)" },
+  { key: "missed",     label: "Missed",           color: "var(--series-4)" },
+];
+const fmtTime = s => s ? new Date(s).toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }) : "never";
+const fmtDay = s => new Date(s + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const t = DATA.totals;
+const processed = t.enriched + t.no_details;
+const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
+
+document.getElementById("sub").textContent =
+  `Updated ${fmtTime(DATA.generated_at)} · contacts created since ${fmtTime(DATA.since)}`;
+
+// Health status
+const st = document.getElementById("status");
+const recentMissed = DATA.days.slice(-2).reduce((s, d) => s + d.missed, 0);
+let ok, title, detail;
+if (recentMissed > 0) {
+  ok = false; title = `Needs attention: ${recentMissed} contact${recentMissed > 1 ? "s" : ""} missed in the last 2 days`;
+  detail = "These contacts are over 3 hours old and have no Auto-enrichment note. Check the task's recent runs at claude.ai/code.";
+} else if (t.contacts === 0) {
+  ok = true; title = "No new contacts yet"; detail = "Nothing to enrich in this period.";
+} else {
+  ok = true; title = "Running: every new contact is enriched or waiting";
+  detail = `Last Auto-enrichment note written ${fmtTime(DATA.last_note_at)}.`;
+}
+if (ok && DATA.duplicate_note_contacts > 0) detail += ` ${DATA.duplicate_note_contacts} contact(s) have more than one Auto-enrichment note.`;
+st.className = "status " + (ok ? "ok" : "warn");
+st.innerHTML = `<span class="icon" aria-hidden="true">${ok ? "✅" : "⚠️"}</span><div><strong></strong><span></span></div>`;
+st.querySelector("strong").textContent = title;
+st.querySelector("span:last-child").textContent = detail;
+
+// Tiles
+const tiles = [
+  ["New contacts", t.contacts, "since tracking started"],
+  ["Enriched", t.enriched, `${pct(t.enriched, processed)} of processed contacts`],
+  ["No details found", t.no_details, `${pct(t.no_details, processed)} of processed contacts`],
+  ["Property leads", t.property, "owns property per Companies House"],
+  ["Missed", t.missed, "over 3h old, no note"],
+  ["Median time to note", DATA.median_minutes_to_note == null ? "–" : DATA.median_minutes_to_note + " min", "from contact created"],
+];
+document.getElementById("tiles").innerHTML = tiles.map(() =>
+  `<div class="tile"><div class="label"></div><div class="value"></div><div class="note"></div></div>`).join("");
+document.querySelectorAll(".tile").forEach((el, i) => {
+  el.querySelector(".label").textContent = tiles[i][0];
+  el.querySelector(".value").textContent = tiles[i][1];
+  el.querySelector(".note").textContent = tiles[i][2];
+});
+
+// Legend
+document.getElementById("legend").innerHTML =
+  SERIES.map(s => `<span style="--c:${s.color}">${s.label}</span>`).join("");
+
+// Stacked bar chart
+const W = 1000, H = 280, M = { t: 10, r: 10, b: 28, l: 34 };
+const days = DATA.days;
+const total = d => SERIES.reduce((s, x) => s + d[x.key], 0);
+const max = Math.max(1, ...days.map(total));
+const step = max <= 5 ? 1 : Math.ceil(max / 4 / 5) * 5;
+const yMax = Math.ceil(max / step) * step;
+const y = v => M.t + (H - M.t - M.b) * (1 - v / yMax);
+const bw = (W - M.l - M.r) / days.length;
+const barW = Math.max(4, Math.min(36, bw - 6));
+let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Stacked bars of new contacts per day by enrichment result">`;
+for (let v = 0; v <= yMax; v += step)
+  svg += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${M.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+const every = Math.ceil(days.length / 12);
+days.forEach((d, i) => {
+  const x = M.l + bw * i + (bw - barW) / 2;
+  let acc = 0;
+  const segs = SERIES.filter(s => d[s.key] > 0);
+  segs.forEach((s, j) => {
+    const y0 = y(acc), y1 = y(acc + d[s.key]);
+    const h = Math.max(1, y0 - y1 - (j < segs.length - 1 ? 2 : 0));
+    const r = j === segs.length - 1 ? Math.min(4, h / 2, barW / 2) : 0;
+    const yt = y0 - h;
+    svg += r
+      ? `<path d="M${x},${yt + h} V${yt + r} Q${x},${yt} ${x + r},${yt} H${x + barW - r} Q${x + barW},${yt} ${x + barW},${yt + r} V${yt + h} Z" fill="${s.color}"/>`
+      : `<rect x="${x}" y="${yt}" width="${barW}" height="${h}" fill="${s.color}"/>`;
+    acc += d[s.key];
+  });
+  if (i % every === 0 || i === days.length - 1)
+    svg += `<text x="${x + barW / 2}" y="${H - 8}" text-anchor="middle">${fmtDay(d.date)}</text>`;
+  svg += `<rect class="hit" data-i="${i}" x="${M.l + bw * i}" y="${M.t}" width="${bw}" height="${H - M.t - M.b}" fill="transparent"/>`;
+});
+svg += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--text-secondary)" stroke-opacity=".5"/></svg>`;
+const chart = document.getElementById("chart");
+chart.innerHTML = svg + `<div class="tip" id="tip"></div>`;
+const tip = document.getElementById("tip");
+chart.querySelectorAll(".hit").forEach(el => {
+  el.addEventListener("mousemove", e => {
+    const d = days[+el.dataset.i];
+    tip.innerHTML = `<b>${fmtDay(d.date)} · ${total(d)} new</b>` +
+      SERIES.map(s => `<div><i style="background:${s.color}"></i>${s.label}: ${d[s.key]}</div>`).join("") +
+      `<div>Property leads: ${d.property}</div>`;
+    const r = chart.getBoundingClientRect();
+    tip.style.display = "block";
+    const left = e.clientX - r.left + 14;
+    tip.style.left = Math.min(left, r.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = (e.clientY - r.top + 10) + "px";
+  });
+  el.addEventListener("mouseleave", () => tip.style.display = "none");
+});
+
+// Table view
+const rows = days.slice().reverse().map(d =>
+  `<tr><td>${fmtDay(d.date)}</td><td>${total(d)}</td>${SERIES.map(s => `<td>${d[s.key]}</td>`).join("")}<td>${d.property}</td></tr>`).join("");
+document.getElementById("table").innerHTML =
+  `<table><thead><tr><th>Day</th><th>New</th>${SERIES.map(s => `<th>${s.label}</th>`).join("")}<th>Property leads</th></tr></thead><tbody>${rows}</tbody></table>`;
+document.getElementById("toggle").onclick = e => {
+  const tb = document.getElementById("table"), showTable = tb.hidden;
+  tb.hidden = !showTable; chart.hidden = showTable;
+  e.target.textContent = showTable ? "Show chart" : "Show table";
+};
+</script>
+</body>
+</html>

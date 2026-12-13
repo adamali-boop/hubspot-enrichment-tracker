@@ -1,0 +1,54 @@
+name: Update dashboard
+
+on:
+  schedule:
+    - cron: "0 7 * * *"    # every day at 07:00 UTC
+  workflow_dispatch:        # "Run workflow" button for an update on demand
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Read counts from HubSpot
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+        run: python src/fetch.py
+      - name: Build page
+        run: python src/build.py
+      - name: Lock page with password
+        env:
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+        run: |
+          npx --yes staticrypt@3 build/index.html -p "$DASHBOARD_PASSWORD" --short \
+            -d site --remember 30 \
+            --template-title "HubSpot enrichment tracker" \
+            --template-instructions "Enter the password to view the dashboard."
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
